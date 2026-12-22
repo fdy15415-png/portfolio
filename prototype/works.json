@@ -1,0 +1,41 @@
+{
+  "motion": [
+    {
+      "name": "妈妈，这次换我养你",
+      "description": "回到 1998 年，你陪十八岁的妈妈争取上大学的机会。她离梦想越近，全家福里的你却越模糊。你会怎么选？",
+      "cover": "./media/drama.png",
+      "url": "https://mbd.baidu.com/newspage/data/videolanding?nid=sv_3566588904024450288&sourceFrom=share",
+      "award": "百度创新互动内容黑客松 · 高校联赛北京站",
+      "prize": "优秀作品奖",
+      "certificate": "./media/award.jpg"
+    }
+  ],
+  "digital": [
+    {
+      "name": "就躲在这里 · 末班渡船",
+      "description": "治愈解谜游戏 Demo。湖面上漂来一只纸船。读懂船里的图案，听听对岸的回声，寻找童年的秘密基地。",
+      "cover": "./media/ferry.png",
+      "url": "https://jiu-duo-zai-zhe-li.fdy15415.workers.dev/"
+    },
+    {
+      "name": "那年明月",
+      "description": "古风解谜游戏 Demo。提灯走进北京明十三陵，沿着陵区地图寻找线索，翻开《明陵志》。",
+      "cover": "./media/ming.jpg",
+      "url": "https://heikesong-ming.fdy15415.workers.dev/"
+    }
+  ],
+  "brand": [
+    {
+      "name": "花边档案 · Cut Loose",
+      "description": "滚动拆开粉色拼贴，拨动珍珠吊坠，翻看我的摄影、影像和 AI 作品。",
+      "cover": "./projects/lace/preview.jpg",
+      "url": "./projects/lace/index.html"
+    }
+  ],
+  "about": [
+    {
+      "name": "关于我",
+      "description": "我做 AI 互动剧、解谜游戏和个人网站。我喜欢把故事里的一部分交给你。你可以替角色做一次选择，也可以从一只纸船开始，自己找到下一条线索。"
+    }
+  ]
+}

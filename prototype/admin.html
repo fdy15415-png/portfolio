@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>作品管理</title>
+<style>
+body{font:16px system-ui;background:#faf3f6;color:#392823;margin:2rem auto;padding:0 1rem;max-width:44rem}
+fieldset{border:1px solid #d9c5cd;margin:1rem 0;padding:1rem;background:white;border-radius:.65rem}
+label{display:grid;gap:.25rem;margin:.7rem 0}
+input,textarea,select,button{font:inherit;padding:.45rem}
+button{cursor:pointer;margin:.25rem .4rem .25rem 0}
+img{max-width:140px;max-height:100px;display:block}
+#notice{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>作品管理</h1>
+<form id="connect">
+<fieldset>
+<label>GitHub 仓库<input name="repo" value="fdy15415-png/portfolio" required pattern="[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"></label>
+<label>发布分支<input name="branch" value="main" required></label>
+<label>GitHub 访问令牌<input name="token" type="password" required autocomplete="off"></label>
+<p>使用仅授权该仓库、具有 Contents 读写权限的细粒度令牌。刷新后需重新连接。</p>
+<button>连接仓库</button>
+</fieldset>
+</form>
+<section id="editor" hidden>
+<label>文件夹<select id="category"><option value="brand">个人网站</option><option value="digital">解谜游戏</option><option value="motion">AI 互动剧</option><option value="about">关于我</option></select></label>
+<div id="entries"></div>
+<button id="add" type="button">新增条目</button>
+<button id="publish" type="button">发布修改</button>
+</section>
+<p id="notice" role="status"></p>
+<script type="module" src="./admin.js?v=gallery"></script>
+</body>
+</html>
