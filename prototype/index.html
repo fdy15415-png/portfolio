@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>樱花树下的工作台 · 个人作品集</title>
-<link rel="stylesheet" href="style.css?v=gallery">
+<link rel="stylesheet" href="style.css?v=touch-1">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}</script>
 <link rel="stylesheet" href="./curtain.css?v=clean-studio">
 </head>
@@ -26,22 +26,22 @@
   <div class="wall-blush wall-blush-left"></div>
   <div class="wall-blush wall-blush-right"></div>
 </div>
-  <button id="back" type="button">返回工作台</button>
   <div class="folders" aria-label="作品分类">
     <button class="folder" type="button" data-folder="motion"><span aria-hidden="true"></span>AI 互动剧</button>
     <button class="folder" type="button" data-folder="digital"><span aria-hidden="true"></span>解谜游戏</button>
     <button class="folder" type="button" data-folder="brand"><span aria-hidden="true"></span>个人网站</button>
     <button class="folder" type="button" data-folder="about"><span aria-hidden="true"></span>关于我</button>
   </div>
-  <section class="project-window" id="project-window" aria-labelledby="work-heading" hidden>
+  <dialog class="project-window" id="project-window" aria-labelledby="work-heading">
     <div class="window-bar">
       <h2 id="work-heading" tabindex="-1"></h2>
       <button id="close-folder" type="button" aria-label="关闭文件夹">×</button>
     </div>
     <div id="project-list"></div>
-  </section>
+  </dialog>
 </div>
 </section>
+<button id="back" type="button" hidden>返回工作台</button>
 </main>
 <div class="lace-entrance" id="lace-entrance" style="--lace-color: url(#lace-blush)">
   <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -59,6 +59,6 @@
   <div class="lace-tied lace-tied-right" aria-hidden="true"><img src="./curtain-tied-white.png" alt=""></div>
   <button type="button" id="open-curtains"><span><img src="./welcome-lettering.svg" alt="欢迎参观我的作品集"></span></button>
 </div>
-<script type="module" src="./studio.js?v=gallery"></script>
+<script type="module" src="./studio.js?v=touch-1"></script>
 <script type="module" src="./curtain.js"></script>
 </body></html>

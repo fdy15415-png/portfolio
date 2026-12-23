@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindTouch } from './touch.js';
 import { createGrass } from './grass.js?v=dappled-light';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 
@@ -6,14 +7,19 @@ const byId = (id) => document.getElementById(id);
 const studio = byId('studio');
 const viewport = byId('viewport');
 const work = byId('work');
+const back = byId('back');
 const status = byId('status');
+const intro = studio.querySelector('.intro');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const touchLayout = matchMedia('(any-pointer: coarse)');
 let scene, camera, renderer, model, lamp, screen, tickGrass, deskLight, lampDiffuser;
-let screenPosition, screenApproach, screenNormal, lastFocus;
+let screenPosition, screenNormal, lastFocus;
 let phase = 'idle';
 const widePosition = new THREE.Vector3(-2.0, 2.40, 6.55);
 const wideTarget = new THREE.Vector3(-.24, 1.03, .04);
 const aim = new THREE.Vector3();
+const orbit = new THREE.Spherical();
+const wideOffset = widePosition.clone().sub(wideTarget);
 const raycaster = new THREE.Raycaster();
 const pointerTarget = new THREE.Vector2();
 const pointerOffset = new THREE.Vector2();
@@ -22,21 +28,50 @@ let lastFollowTime = 0;
 let viewProgress = 0;
 let viewTarget = 0;
 let screenReveal = 0;
+let nearDistance, screenWidth;
+let flight = null;
+let orbiting = false;
+let pinching = false;
+
+function updateHint() {
+  const close = viewTarget > .55;
+  const hint = touchLayout.matches
+    ? (close ? '双指捏合，拉远镜头' : '单指转动，双指放大')
+    : (close ? '向上滚动，返回全景' : '向下滚动，正对屏幕');
+  if (status.textContent !== hint) status.textContent = hint;
+}
+
+function zoomTo(target, animate = false) {
+  viewTarget = THREE.MathUtils.clamp(target, 0, 1);
+  flight = animate && !reducedMotion.matches
+    ? { start: performance.now(), from: viewProgress, duration: 360 + 660 * Math.abs(viewTarget - viewProgress) }
+    : null;
+  updateHint();
+  requestFollow();
+}
 
 function followPointer(now) {
   followFrame = 0;
   if (phase !== 'idle') { lastFollowTime = 0; return; }
   const delta = lastFollowTime ? Math.min(now - lastFollowTime, 48) : 16;
   lastFollowTime = now;
-  pointerOffset.lerp(pointerTarget, 1 - Math.exp(-delta / 115));
-  viewProgress = reducedMotion.matches ? viewTarget :
-    THREE.MathUtils.lerp(viewProgress, viewTarget, 1 - Math.exp(-delta / 165));
+  pointerOffset.lerp(pointerTarget, 1 - Math.exp(-delta / (orbiting ? 52 : 115)));
+  if (flight) {
+    const t = THREE.MathUtils.smoothstep(now - flight.start, 0, flight.duration);
+    viewProgress = THREE.MathUtils.lerp(flight.from, viewTarget, t);
+  } else {
+    viewProgress = reducedMotion.matches ? viewTarget :
+      THREE.MathUtils.lerp(viewProgress, viewTarget, 1 - Math.exp(-delta / (pinching ? 40 : 125)));
+  }
   const pointerSettled = pointerOffset.distanceToSquared(pointerTarget) < 0.000001;
   const viewSettled = Math.abs(viewProgress - viewTarget) < .001;
   if (pointerSettled) pointerOffset.copy(pointerTarget);
-  if (viewSettled) viewProgress = viewTarget;
+  if (viewSettled) {
+    viewProgress = viewTarget;
+    flight = null;
+  }
   const settled = pointerSettled && viewSettled;
-  updateView(0);
+  updateView();
   render();
   if (!settled) followFrame = requestAnimationFrame(followPointer);
   else lastFollowTime = 0;
@@ -46,22 +81,27 @@ function requestFollow() {
   if (!followFrame) followFrame = requestAnimationFrame(followPointer);
 }
 
-
-
+const folderWindow = byId('project-window');
 const desktopEyes = [...work.querySelectorAll('.wall-eye')];
-work.addEventListener('pointermove', (event) => {
-  if (event.pointerType === 'touch' || reducedMotion.matches) return;
+function lookAtPointer(event) {
+  if (work.hidden || work.inert || folderWindow.open) return false;
   for (const eye of desktopEyes) {
     const pupil = eye.querySelector('.wall-pupil');
     const rect = eye.getBoundingClientRect();
-    const x = (event.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width * .94);
-    const y = (event.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height * .86);
+    const x = (event.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width * .7);
+    const y = (event.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height * .7);
     const distance = Math.max(1, Math.hypot(x, y));
-    pupil.style.setProperty('--look-x', `${(x / distance) * 30}%`);
-    pupil.style.setProperty('--look-y', `${(y / distance) * 39}%`);
+    pupil.style.setProperty('--look-x', `${(x / distance) * 34}%`);
+    pupil.style.setProperty('--look-y', `${(y / distance) * (eye === desktopEyes[0] ? 44 : 24)}%`);
   }
+  return true;
+}
+work.addEventListener('pointermove', (event) => {
+  if (event.pointerType !== 'touch' && !reducedMotion.matches) lookAtPointer(event);
 });
-work.addEventListener('pointerleave', resetEyes);
+work.addEventListener('pointerleave', event => {
+  if (event.pointerType !== 'touch') resetEyes();
+});
 reducedMotion.addEventListener('change', resetEyes);
 
 function resetEyes() {
@@ -72,7 +112,33 @@ function resetEyes() {
   }
 }
 
-const folderWindow = byId('project-window');
+bindTouch(document.querySelector('main'), {
+  enabled: () => !folderWindow.open,
+  look: lookAtPointer,
+  resetLook: resetEyes,
+  drag(dx, dy) {
+    if (!model || phase !== 'idle' || flight) return;
+    orbiting = true;
+    const span = Math.min(viewport.clientWidth, viewport.clientHeight);
+    pointerTarget.x = THREE.MathUtils.clamp(pointerTarget.x + dx * 2.6 / span, -1, 1);
+    pointerTarget.y = THREE.MathUtils.clamp(pointerTarget.y + dy * 2.6 / span, -1, 1);
+    requestFollow();
+  },
+  pinch(delta) {
+    if (!model || phase !== 'idle') return;
+    if (flight) viewTarget = viewProgress;
+    pinching = true;
+    const span = Math.min(viewport.clientWidth, viewport.clientHeight);
+    zoomTo(viewTarget + delta / Math.min(245, span * .5));
+  },
+  endPinch() {
+    if (!pinching) return;
+    pinching = false;
+    if (viewTarget >= .9) zoomTo(1);
+    else if (viewTarget < .06) zoomTo(0);
+  }
+});
+
 const folderTitle = byId('work-heading');
 const folderButtons = [...document.querySelectorAll('.folder')];
 const content = fetch(new URL('./works.json', import.meta.url), { cache: 'no-cache' })
@@ -138,7 +204,8 @@ function projectRow(entry, category) {
 
 let activeFolder;
 function closeFolder(restoreFocus = true) {
-  folderWindow.hidden = true;
+  folderWindow.close();
+  work.classList.remove('browsing');
   if (activeFolder) {
     activeFolder.setAttribute('aria-expanded', 'false');
     if (restoreFocus) activeFolder.focus();
@@ -156,7 +223,10 @@ for (const button of folderButtons) {
     folderTitle.textContent = button.textContent;
     const list = byId('project-list');
     list.textContent = '正在加载作品…';
-    folderWindow.hidden = false;
+    resetEyes();
+    work.classList.add('browsing');
+    if (work.clientWidth < 620 || work.clientHeight < 330) folderWindow.showModal();
+    else folderWindow.show();
     folderTitle.focus();
     const projects = await content;
     if (activeFolder !== button) return;
@@ -168,13 +238,18 @@ for (const button of folderButtons) {
   });
 }
 byId('close-folder').addEventListener('click', () => closeFolder());
+folderWindow.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeFolder();
+});
 
 function updateDesktop() {
   if (!model || studio.hidden) return;
 
   const visible = screenReveal > .02;
-  const interactive = phase === 'work' || (phase === 'idle' && viewProgress >= .86 && viewTarget >= .86);
+  const interactive = viewProgress >= .9 && viewTarget >= .9;
   studio.classList.toggle('screen-focused', interactive);
+  back.hidden = !interactive || !touchLayout.matches;
 
   if (!visible) {
     if (!work.hidden) closeFolder(false);
@@ -193,7 +268,8 @@ function updateDesktop() {
   const b = project(box.max.x, box.max.y);
   const c = project(box.max.x, box.min.y);
   const d = project(box.min.x, box.min.y);
-  const width = Math.hypot(b.x - a.x, b.y - a.y);
+  // Lay out folders at the final size and project that same desktop throughout the zoom.
+  const width = screenWidth;
   const height = width * (box.max.y - box.min.y) / (box.max.x - box.min.x);
   const dx1 = b.x - c.x, dx2 = d.x - c.x, dx3 = a.x - b.x + c.x - d.x;
   const dy1 = b.y - c.y, dy2 = d.y - c.y, dy3 = a.y - b.y + c.y - d.y;
@@ -223,93 +299,95 @@ function render() {
 }
 
 function resize() {
-  camera.aspect = viewport.clientWidth / viewport.clientHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
-  if (phase === 'idle') updateView(0);
-  if (phase === 'work' && !studio.hidden) updateView(1);
+  const { clientWidth: width, clientHeight: height } = viewport;
+  if (!width || !height) return;
+  camera.aspect = width / height;
+  renderer.setSize(width, height, false);
+  // Fit the 50 cm laptop lid in portrait, keeping both edges of the desktop visible.
+  const focalLength = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  const minDistance = touchLayout.matches && height < 520 ? .74 : 1.04;
+  nearDistance = Math.max(minDistance, .52 * focalLength / width);
+  const box = screen.geometry.boundingBox;
+  screenWidth = (box.max.x - box.min.x) * focalLength / (nearDistance - box.max.z);
+  if (phase === 'idle') updateView();
   render();
 }
 
-function updateView(travel) {
+function updateView() {
   if (!model) return;
-  screen.material.emissive.set('#ffd59d');
-  screen.material.emissiveIntensity = viewProgress * .13 + travel * .67;
   const framing = Math.max(1, 1.2 / camera.aspect);
-  const focus = THREE.MathUtils.smoothstep(viewProgress, 0, 1);
-  screenReveal = THREE.MathUtils.smoothstep(Math.max(viewProgress, travel), .4, .84);
-  const framingDistance = Math.max(1.04, .70 / camera.aspect);
-  camera.position.copy(wideTarget).lerp(widePosition, framing);
-  camera.position.lerp(screenApproach.copy(screenPosition).addScaledVector(screenNormal, framingDistance), focus);
-  camera.position.lerp(screenApproach.copy(screenPosition).addScaledVector(screenNormal, framingDistance), travel);
-  const followWeight = (1 - focus) * (1 - travel);
-  camera.position.x += pointerOffset.x * .72 * followWeight;
-  camera.position.y -= pointerOffset.y * .44 * followWeight;
-  aim.copy(wideTarget).lerp(screenPosition, focus).lerp(screenPosition, travel);
-  aim.x += pointerOffset.x * .11 * followWeight;
-  aim.y -= pointerOffset.y * .085 * followWeight;
+  const narrow = camera.aspect < 1;
+  const far = wideOffset.length() * framing;
+  // A change in finger spacing should give the same relative zoom anywhere on the path.
+  const distance = far * Math.pow(nearDistance / far, viewProgress);
+  const focus = 1 - Math.pow(1 - viewProgress, 2);
+  screenReveal = THREE.MathUtils.smoothstep(viewProgress, .48, .84);
+  screen.material.emissiveIntensity = screenReveal * .13;
+  if (touchLayout.matches) intro.style.opacity = 1 - THREE.MathUtils.smoothstep(viewProgress, .12, .32);
+  orbit.setFromVector3(wideOffset);
+  if (orbiting) {
+    orbit.theta += pointerOffset.x * .36;
+    orbit.phi += pointerOffset.y * .125;
+  }
+  camera.position.setFromSpherical(orbit).normalize().lerp(screenNormal, focus).setLength(distance);
+  aim.copy(wideTarget).lerp(screenPosition, focus);
+  if (!orbiting) {
+    camera.position.x += pointerOffset.x * .61 * (1 - focus);
+    camera.position.y -= pointerOffset.y * .355 * (1 - focus);
+    aim.x += pointerOffset.x * .11 * (1 - focus);
+    aim.y -= pointerOffset.y * .085 * (1 - focus);
+  }
+  camera.position.add(aim);
   camera.lookAt(aim);
+  // Leave room for the keyboard below a front-facing display on a tall phone.
+  camera.setViewOffset(viewport.clientWidth, viewport.clientHeight, 0,
+    narrow ? viewport.clientHeight * .055 * viewProgress : 0, viewport.clientWidth, viewport.clientHeight);
 }
 
-function showWork(embedded = false) {
+function showWork() {
   phase = 'work';
-  studio.hidden = !embedded;
-  if (embedded) {
-    updateDesktop();
-  } else {
-    work.classList.remove('embedded');
-    work.inert = false;
-    studio.classList.remove('screen-focused');
-    work.removeAttribute('style');
-    work.hidden = false;
-  }
+  studio.hidden = true;
+  work.classList.remove('embedded');
+  work.inert = false;
+  studio.classList.remove('screen-focused');
+  work.removeAttribute('style');
+  work.hidden = false;
+  back.hidden = false;
   folderButtons[0].focus();
 }
 
 function enter(direct = false) {
   if (phase !== 'idle') return;
   lastFocus = document.activeElement;
-  if (!model || direct || reducedMotion.matches || camera.aspect < .8) {
+  if (!model || direct) {
     showWork();
     return;
   }
-  phase = 'opening';
-  status.textContent = '正在打开作品集';
-  const began = performance.now();
-  const ease = (x) => x * x * (3 - 2 * x);
-  const step = (now) => {
-    if (phase !== 'opening') return;
-    const elapsed = now - began;
-    const travel = ease(Math.min(1, Math.max(0, (elapsed - 290) / 1020)));
-    updateView(travel);
-    render();
-    if (elapsed < 1310) requestAnimationFrame(step);
-    else showWork(true);
-  };
-  requestAnimationFrame(step);
+  zoomTo(1, true);
 }
 
 function goBack() {
   resetEyes();
   if (phase === 'idle') {
     if (!model || !viewTarget) return;
-    viewTarget = 0;
     closeFolder(false);
     work.inert = true;
-    requestFollow();
-    status.textContent = '向下滚动，正对屏幕';
+    zoomTo(0, true);
     return;
   }
   closeFolder(false);
   viewTarget = viewProgress = 0;
   studio.classList.remove('screen-focused');
   work.hidden = true;
+  back.hidden = true;
+  flight = null;
   studio.hidden = false;
   phase = 'idle';
   pointerTarget.set(0, 0);
   pointerOffset.set(0, 0);
   lastFollowTime = 0;
-  status.textContent = model ? '向下滚动，正对屏幕' : '可直接查看作品';
+  if (model) updateHint();
+  else status.textContent = '可直接查看作品';
   if (model) resize();
   (lastFocus instanceof HTMLElement && lastFocus !== document.body ? lastFocus : byId('skip')).focus();
 }
@@ -394,7 +472,7 @@ function installCherryTree(tree) {
       petal.rotation.set(.7 * Math.sin(t * 25 + index), t * 18.85, .5 * Math.cos(t * 15.7 + index) + index);
       petal.scale.setScalar(fade * (.65 + .45 * random(index, 4)));
     });
-    render();
+    if (!followFrame) render();
   }
 
   let lastFrame = 0;
@@ -411,7 +489,7 @@ function hotspot(event) {
   ), camera);
   const hit = raycaster.intersectObject(model, true)[0]?.object;
   if (!hit) return null;
-  if (hit === screen) return 'screen';
+  if (hit === screen || (touchLayout.matches && (hit.name.startsWith('Laptop') || hit.name === 'Keyboard'))) return 'screen';
   for (let item = hit; item; item = item.parent) {
     if (item === lamp || item.name === 'Lamp_base') return 'lamp';
   }
@@ -419,10 +497,10 @@ function hotspot(event) {
 }
 
 byId('skip').addEventListener('click', (event) => { event.preventDefault(); enter(true); });
-byId('back').addEventListener('click', goBack);
+back.addEventListener('click', goBack);
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (!folderWindow.hidden) closeFolder();
+  if (folderWindow.open) closeFolder();
   else goBack();
 });
 
@@ -464,10 +542,10 @@ try {
   scene.add(deskLight, deskLight.target);
   screen = model.getObjectByName('Screen_Surface');
   screen.material = screen.material.clone();
+  screen.material.emissive.set('#ffd59d');
   screen.geometry.computeBoundingBox();
   model.updateMatrixWorld(true);
   screenPosition = screen.getWorldPosition(new THREE.Vector3());
-  screenApproach = new THREE.Vector3();
   screenNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
   model.traverse((part) => {
     if (!part.isMesh) return;
@@ -479,6 +557,7 @@ try {
   if (phase === 'idle') resize();
   studio.addEventListener('pointermove', (event) => {
     if (phase !== 'idle' || reducedMotion.matches || event.pointerType !== 'mouse') return;
+    orbiting = false;
     const rect = studio.getBoundingClientRect();
     pointerTarget.set(
       THREE.MathUtils.clamp((event.clientX - rect.left) / rect.width * 2 - 1, -1, 1),
@@ -488,22 +567,15 @@ try {
   });
   const scrollView = (event) => {
     if (event.ctrlKey || !event.deltaY) return;
-    if (phase === 'work' && !studio.hidden && event.deltaY < 0 && folderWindow.hidden) {
-      phase = 'idle';
-      viewProgress = viewTarget = 1;
-    }
-    if (phase !== 'idle') return;
+    if (phase !== 'idle' || folderWindow.open) return;
     event.preventDefault();
     const units = event.deltaMode === 1 ? 30 : event.deltaMode === 2 ? 300 : 1;
-    viewTarget = THREE.MathUtils.clamp(viewTarget + event.deltaY * units / 440, 0, 1);
-    status.textContent = viewTarget > .5 ? '向上滚动，返回全景' : '向下滚动，正对屏幕';
-    requestFollow();
+    zoomTo((flight ? viewProgress : viewTarget) + event.deltaY * units / 440);
   };
   studio.addEventListener('wheel', scrollView, { passive: false });
-  work.addEventListener('wheel', (event) => {
-    if (folderWindow.hidden) scrollView(event);
-  }, { passive: false });
-  studio.addEventListener('pointerleave', () => {
+  work.addEventListener('wheel', scrollView, { passive: false });
+  studio.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'mouse') return;
     pointerTarget.set(0, 0);
     if (phase === 'idle' && !reducedMotion.matches) requestFollow();
   });
@@ -511,11 +583,14 @@ try {
     pointerTarget.set(0, 0);
     pointerOffset.set(0, 0);
     if (phase === 'idle') {
-      updateView(0);
+      flight = null;
+      viewProgress = viewTarget;
+      updateView();
       render();
     }
   });
   renderer.domElement.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') return;
     renderer.domElement.style.cursor = phase === 'idle' && hotspot(event) ? 'pointer' : '';
   });
   renderer.domElement.addEventListener('click', (event) => {
@@ -531,7 +606,7 @@ try {
     if (target === 'screen') enter();
   });
   window.addEventListener('resize', () => { if (!studio.hidden) resize(); });
-  status.textContent = '向下滚动，正对屏幕';
+  updateHint();
   new GLTFLoader().loadAsync('../cherry-tree.glb?v=canopy-layered-rim').then(({ scene: tree }) => {
     installCherryTree(tree);
   }).catch((error) => console.warn('Cherry tree unavailable', error));
